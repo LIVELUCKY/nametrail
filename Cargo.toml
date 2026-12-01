@@ -24,7 +24,7 @@ mimalloc = "0.1.52"
 nucleo = "0.5.0"
 rayon = "1.12.0"
 regex = "1.13.1"
-rusqlite = { version = "0.41.1", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 rust-stemmers = "1.2.0"
 serde = { version = "1.0.229", features = ["derive"] }
 # preserve_order: `nametrail setup` rewrites agents' config files without reordering their keys.
@@ -37,7 +37,7 @@ toml = "1.1.8"
 tree-sitter = "0.27.1"
 tree-sitter-bash = "0.25.1"
 tree-sitter-c = "0.24.2"
-tree-sitter-c-sharp = "0.23.5"
+tree-sitter-c-sharp = "0.24.0"
 tree-sitter-cpp = "0.23.4"
 tree-sitter-css = "0.25.0"
 tree-sitter-dart = "0.3.0"
