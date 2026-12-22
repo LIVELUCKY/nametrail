@@ -520,12 +520,13 @@ pub(super) fn split_line(command: &str) -> Option<Vec<Part>> {
             (Some(q), _) if c == q => quote = None,
             (Some('\''), _) => {}
             (_, '`') => return None,
-            // A `$` that starts no name or substitution is itself: `"foo$"`.
+            // A `$` is itself only before what no shell expands: `"foo$"`, `"a$|b"`. Anything else is
+            // refused, because zsh has forms of its own (`$=NAME`, `$~NAME`, `$^NAME`, `$+NAME`).
             (_, '$')
                 if next.is_some_and(|n| {
-                    n.is_alphanumeric()
-                        || "_{([*@#?$!-".contains(n)
-                        || (quote.is_none() && matches!(n, '\'' | '"'))
+                    !(n.is_whitespace()
+                        || matches!(n, '|' | ')')
+                        || (n == '"' && quote == Some('"')))
                 }) =>
             {
                 return None;
