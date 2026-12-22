@@ -277,6 +277,7 @@ impl Settings {
             env!("NAMETRAIL_GRAMMARS"),
             (self.search.semantic_files > 0).then(crate::index::embed::identity),
             self.parse,
+            self.search.stemmer,
             self.limits.index_file_bytes,
             self.limits.text_bytes
         ]);

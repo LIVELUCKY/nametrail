@@ -14,6 +14,7 @@ pub mod files;
 pub mod find;
 pub mod search;
 pub mod show;
+pub mod tree;
 
 use crate::config;
 use crate::index::parse::{Language, Tier, tier};
@@ -34,13 +35,17 @@ type PerFile = BTreeMap<(Option<String>, String), (Located, usize, Vec<String>)>
 pub(crate) fn stores(ws: &Workspace) -> Vec<(Option<String>, Store)> {
     let mut out = Vec::new();
     if let Ok(mut store) = Store::open(&ws.cache_dir, &ws.project.root) {
-        let _ = reconcile(
+        if let Err(e) = reconcile(
             &ws.project,
             &mut store,
             &config::ignore(&ws.project.root),
             Depth::Full,
             &ws.config.settings,
-        );
+        ) {
+            // Said once: a query opens the stores several times.
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("nametrail: the index is not up to date: {e:#}"));
+        }
         out.push((None, store));
     }
     for sibling in &ws.siblings {

@@ -99,8 +99,9 @@ fn session_start_builds_and_tells_the_agent_to_use_nametrail_first() {
     let context = output["additionalContext"].as_str().unwrap();
     for needle in [
         "IMPORTANT",
-        "searches this repository, ../server and ../web at once",
-        "nametrail <name, part of a name, file name, or a few words>",
+        "searches this repository, ../server and ../web, ",
+        "before grep, rg, find",
+        "nametrail <name>",
         "nametrail uses",
         "nametrail impl",
         "nametrail grep '<regex>'",
@@ -266,6 +267,10 @@ fn every_query_command_answers() {
         (&["variants", "platformName"], "# index"),
         (&["link", "/api/v1/books/{id}"], "# index"),
         (&["outline", "src/commonMain"], "# index"),
+        (&["outline", "."], "# index (grammar)"),
+        (&["tree"], "# tree ./"),
+        (&["ls", "src"], "# tree src/"),
+        (&["src/commonMain"], "# tree src/commonMain/"),
         (&["find", "BOOK_URL"], "# grep"),
         (&["search", "book", "route"], "# fts"),
         (&["deps", ":app"], "# build"),

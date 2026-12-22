@@ -1,4 +1,4 @@
-;; synced from tree-sitter-c-sharp-0.23.5 (queries/tags.scm) by scripts/sync-queries; do not edit, put additions in extra.scm
+;; synced from tree-sitter-c-sharp-0.25.0 (queries/tags.scm) by scripts/sync-queries; do not edit, put additions in extra.scm
 ;; licence: see the LICENSE file of that crate
 (class_declaration name: (identifier) @name) @definition.class
 
@@ -20,6 +20,10 @@
 
 (invocation_expression function: (member_access_expression name: (identifier) @name)) @reference.send
 
+(invocation_expression function: (member_binding_expression name: (identifier) @name)) @reference.send
+
 (namespace_declaration name: (identifier) @name) @definition.module
+
+(file_scoped_namespace_declaration name: (identifier) @name) @definition.module
 
 (namespace_declaration name: (identifier) @name) @module

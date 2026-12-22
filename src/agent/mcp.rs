@@ -51,25 +51,25 @@ pub fn tools() -> Vec<Tool> {
     vec![
         tool(
             "nametrail_lookup",
-            "Find code: where something is defined, with its code when it has one definition. Takes a name, part of a name, a file name, a route or URL, or a few words describing it.",
-            json!({"query": {"type": "string", "description": "For example BookRoute, bookrout, build.gradle.kts, /api/v1/books, or token refresh."}}),
+            "Find code, first step instead of grep and file reads: where something is defined, with its code when it has one definition. Takes a name, part of a name, a file name, a route or URL, or a few words describing it. Given a folder (`.` for the whole repository), its tree of files with their main definitions.",
+            json!({"query": {"type": "string", "description": "For example BookRoute, bookrout, build.gradle.kts, /api/v1/books, src/main, or token refresh."}}),
             &["query"],
         ),
         tool(
             "nametrail_uses",
-            "Who uses a name: calls and references, from every language. Given a file path, the files that depend on it.",
+            "Who uses a name: calls and references, from every language. Check it before changing or deleting something. Given a file path, the files that depend on it.",
             name("The name, or a file path."),
             &["name"],
         ),
         tool(
             "nametrail_impl",
-            "What extends or implements a class or interface.",
+            "What extends or implements a class or interface, in every repository of the workspace.",
             json!({"type": {"type": "string", "description": "The interface or base class."}}),
             &["type"],
         ),
         tool(
             "nametrail_grep",
-            "Search every file for exact text or a regular expression.",
+            "Search every file for exact text or a regular expression, instead of grep or rg: gitignored files skipped, main code before tests.",
             json!({
                 "pattern": {"type": "string", "description": "A regular expression."},
                 "path": {"type": "string", "description": "Limit to this folder of the repository."},
@@ -145,7 +145,18 @@ fn run_tool(name: &str, arguments: &Value, ws: &Workspace) -> Result<String, Str
 }
 
 /// The text of one tool call and whether it is an error. A `directory` argument picks the workspace.
+/// A panic is an error of this call only: the server lives as long as the agent's session.
 pub fn call(name: &str, arguments: &Value, cwd: &Path, open: Open) -> (String, bool) {
+    let run = std::panic::AssertUnwindSafe(|| answer(name, arguments, cwd, open));
+    std::panic::catch_unwind(run).unwrap_or_else(|_| {
+        (
+            "nametrail failed on this call; try another query".into(),
+            true,
+        )
+    })
+}
+
+fn answer(name: &str, arguments: &Value, cwd: &Path, open: Open) -> (String, bool) {
     let directory = arguments
         .get("directory")
         .and_then(Value::as_str)

@@ -126,3 +126,31 @@ fn unknown_build_system_is_an_explicit_no_match() {
         answer.notes
     );
 }
+
+#[test]
+fn cargo_workspace_dependencies_and_the_root_package_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"tool\"\n\n[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\ncore = { path = \"crates/core\" }\nserde = \"1\"\n\n[dependencies]\ncore = { workspace = true }\n",
+    );
+    write("crates/core/Cargo.toml", "[package]\nname = \"core\"\n");
+    write(
+        "crates/cli/Cargo.toml",
+        "[package]\nname = \"cli\"\n\n[dependencies]\nserde.workspace = true\ncore.workspace = true\n",
+    );
+    let ws = Workspace {
+        project: Repo::at(dir.path().to_path_buf()),
+        siblings: Vec::new(),
+        config: Config::default(),
+        cache_dir: dir.path().to_path_buf(),
+    };
+    let answer = deps(&ws, "core");
+    assert_eq!(names(&answer, "depended-on-by"), ["cli", "tool"]);
+    assert_eq!(answer.lines[0].line, 6);
+}

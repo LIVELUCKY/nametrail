@@ -217,3 +217,19 @@ fn dry_run_writes_nothing() {
     );
     assert_eq!(report.last().unwrap(), "dry run: nothing was written");
 }
+
+#[test]
+fn a_homebrew_binary_is_named_by_its_link_that_survives_an_upgrade() {
+    use nametrail::agent::setup::stable_exe;
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("Cellar/nametrail/0.1.2/bin/nametrail");
+    let link = dir.path().join("bin/nametrail");
+    assert_eq!(stable_exe(exe.clone()), exe, "no link to use");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    fs::write(&link, "").unwrap();
+    assert_eq!(stable_exe(exe), link);
+    assert_eq!(
+        stable_exe("/opt/x/nametrail".into()),
+        Path::new("/opt/x/nametrail")
+    );
+}

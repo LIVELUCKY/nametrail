@@ -59,33 +59,27 @@ fn every_registry_language_has_a_grammar_or_is_regex_only() {
     }
 }
 
-/// The upstream `queries/tags.scm` of a grammar crate, found in the local cargo registry after `cargo fetch`.
+/// The upstream `queries/tags.scm` of a grammar crate at the version `Cargo.lock` names, found in the
+/// local cargo registry, which may hold other versions too.
 fn upstream_tags(crate_path: &str) -> Option<(std::path::PathBuf, String)> {
     let crate_name = crate_path.split("::").next()?.replace('_', "-");
+    let lock: toml::Table = include_str!("../Cargo.lock").parse().expect("Cargo.lock");
+    let version = lock["package"]
+        .as_array()?
+        .iter()
+        .find(|p| p["name"].as_str() == Some(&crate_name))?["version"]
+        .as_str()?;
     let home = std::env::var("CARGO_HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| {
             std::path::PathBuf::from(std::env::var("HOME").expect("HOME")).join(".cargo")
         });
-    let registry = home.join("registry").join("src");
-    let mut candidates: Vec<std::path::PathBuf> = std::fs::read_dir(&registry)
+    let dir = std::fs::read_dir(home.join("registry").join("src"))
         .ok()?
         .flatten()
-        .flat_map(|index| std::fs::read_dir(index.path()).ok().into_iter().flatten())
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| {
-                    n.strip_prefix(&format!("{crate_name}-"))
-                        .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
-                })
-                .unwrap_or(false)
-        })
-        .collect();
-    candidates.sort();
-    let dir = candidates.pop()?;
+        .map(|index| index.path().join(format!("{crate_name}-{version}")))
+        .find(|dir| dir.is_dir())
+        .unwrap_or_else(|| panic!("{crate_name} {version} is not in the cargo registry"));
     let file = dir.join("queries").join("tags.scm");
     let text = std::fs::read_to_string(&file).ok()?;
     Some((file, text))

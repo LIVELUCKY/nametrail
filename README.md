@@ -117,7 +117,8 @@ eval "$(nametrail completions zsh)"
 | The platform variants of `X` (Kotlin `expect`/`actual`) | `nametrail variants X` |
 | Which repositories carry a route or URL | `nametrail link '/api/v1/books/{id}'` |
 | A regular expression over every text file | `nametrail grep 'retry\|backoff' src` |
-| What a folder holds | `nametrail outline src/main` |
+| What the repository or a folder holds, as a tree | `nametrail tree`, `nametrail tree src/main` |
+| The definitions of a folder, by kind | `nametrail outline src/main` |
 | Module dependencies (Gradle, Cargo, npm) | `nametrail deps :base:ui` |
 | The gist of a log or of command output | `docker logs api 2>&1 \| nametrail logs`, `nametrail logs build.log` |
 
@@ -155,9 +156,10 @@ In Claude Code the plugin adds three things:
   the matches the real tool would print, minus gitignored files, ranked and capped. The regex dialect
   of each tool is kept, and the common options are supported (`-i`, `-w`, `-x`, `-F`, `-l`, `-S`,
   `--include`, `-g`, `-t`, `--exclude-dir`). A search nametrail cannot reproduce exactly, for example
-  one with PCRE, context lines or piped input, runs as usual.
+  one with PCRE, context lines or piped input, runs as usual. So does a line that does more than
+  search (`make && grep -r x .`, `grep -rl x . | xargs ...`, `> file`); only `| head` may follow.
 - Read-only `nametrail` commands run without a permission prompt, also when piped into `head`, `tail`,
-  `grep`, `wc`, `sort`, `uniq` or `cut`. `setup`, `self-update` and `logs` still ask, because they
+  `grep`, `wc`, `sort`, `uniq` or `cut`, as long as the filter names no file. `setup`, `self-update` and `logs` still ask, because they
   write or can open any file. Only the bare `nametrail` on your `PATH` is trusted this way, never a
   script of that name inside a repository, and a repository cannot change the list.
 
@@ -209,7 +211,7 @@ src/
   workspace.rs                   the repository of the working directory and its siblings
   config/                        .nametrail.json, the user config, settings and their defaults
   index/                         git, the store, parsing, words, vectors, scopes
-  query/                         def, uses, impl, variants, link, outline, show, find, search, deps
+  query/                         def, uses, impl, variants, link, tree, outline, show, find, search, deps
   output.rs                      the answer format
   agent/                         the hook, the MCP server, setup
 tests/                           integration tests; tests/unit/ has the unit tests of each module
@@ -235,10 +237,11 @@ grammars or another model. Indexes of repositories that no longer exist, or that
 
 ### Parsing
 
-35 languages have a tree-sitter grammar compiled in: Kotlin, Swift, TypeScript, TSX, JavaScript,
+41 languages have a tree-sitter grammar compiled in: Kotlin, Swift, TypeScript, TSX, JavaScript,
 Python, Go, Rust, Java, C, C++, C#, Objective-C, Ruby, PHP, Scala, Dart, Lua, Elixir, Haskell, OCaml,
 Zig, Bash, Make, SQL, Protocol Buffers, GraphQL, HCL and Terraform, HTML, CSS, XML (including Android
-resources, SVG and plist), Markdown, JSON, YAML and TOML. Each uses the grammar project's own
+resources, SVG and plist), Markdown, JSON, YAML, TOML, R, PowerShell,
+Erlang, Solidity, Nix and CMake. Each uses the grammar project's own
 `tags.scm` plus nametrail's additions in `languages/<language>/extra.scm`.
 
 Any other text file is still found by grep and by its words. If you set

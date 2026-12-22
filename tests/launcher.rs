@@ -209,3 +209,56 @@ fn download_with_the_right_checksum_runs_and_caches() {
         "the cached copy needs no network"
     );
 }
+
+#[test]
+fn a_source_install_lands_in_a_bin_dir_of_any_name() {
+    let sb = sandbox();
+    let checkout = sb.home.join("checkout");
+    fs::create_dir_all(&checkout).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::copy(source.join("install.sh"), checkout.join("install.sh")).unwrap();
+    fs::write(checkout.join("Cargo.toml"), "name = \"nametrail\"\n").unwrap();
+    // `cargo install ... --root <root>` writes to <root>/bin
+    let cargo = sb.home.join("fake/cargo");
+    fake(&cargo, "");
+    fs::write(
+        &cargo,
+        "#!/bin/sh\nwhile [ \"$1\" != --root ]; do shift; done\nmkdir -p \"$2/bin\" && echo built > \"$2/bin/nametrail\"\n",
+    )
+    .unwrap();
+    let bin_dir = sb.home.join("tools");
+    let path = std::env::var("PATH").unwrap();
+    let out = Command::new("sh")
+        .arg(checkout.join("install.sh"))
+        .arg("--no-setup")
+        .env("HOME", &sb.home)
+        .env("NAMETRAIL_BIN_DIR", &bin_dir)
+        .env(
+            "PATH",
+            format!("{}:{path}", cargo.parent().unwrap().display()),
+        )
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        fs::read_to_string(bin_dir.join("nametrail")).unwrap(),
+        "built\n"
+    );
+}
+
+#[test]
+fn a_hook_never_waits_for_a_download() {
+    let sb = sandbox();
+    let release = release(&sb, "right");
+    let base = PathBuf::from(format!("file://{}", release.display()));
+    let env: &[(&str, &Path)] = &[
+        ("NAMETRAIL_RELEASE_BASE", &base),
+        ("NAMETRAIL_TARGET", Path::new("test-target")),
+    ];
+    assert_eq!(launch(&sb, &["hook"], env, false).1, "");
+    assert_eq!(
+        launch(&sb, &["session-start"], env, false).1,
+        "downloaded session-start"
+    );
+    assert_eq!(launch(&sb, &["hook"], env, false).1, "downloaded hook");
+}

@@ -1019,3 +1019,150 @@ fn languages_that_share_a_query_text_each_compile_their_own_query() {
     );
     assert_eq!(def(&ts, "Store").kind, "interface");
 }
+
+#[test]
+fn r_functions_values_and_calls() {
+    let s = symbols_of(Language::R, include_str!("../../../fixtures/r/sample.R"));
+    assert_defs(
+        &s,
+        &[
+            ("base_url", "variable", 3),
+            ("fetch_books", "function", 5),
+            ("helper", "function", 9),
+        ],
+    );
+    for expected in [
+        ("dplyr", "import", 1),
+        ("load_rows", "call", 6),
+        ("mutate", "call", 9),
+    ] {
+        assert!(all_refs(&s).contains(&expected), "{s:?}");
+    }
+}
+
+#[test]
+fn powershell_functions_classes_and_commands() {
+    let s = symbols_of(
+        Language::PowerShell,
+        include_str!("../../../fixtures/powershell/sample.ps1"),
+    );
+    assert_defs(
+        &s,
+        &[
+            ("Status", "enum", 1),
+            ("Unknown", "constant", 2),
+            ("BookStore", "class", 5),
+            ("Refresh", "method", 8),
+            ("Get-Book", "function", 13),
+        ],
+    );
+    assert_eq!(def(&s, "BookStore").supertypes, ["BaseStore"]);
+    assert!(all_refs(&s).contains(&("Get-Book", "call", 9)), "{s:?}");
+}
+
+#[test]
+fn erlang_functions_records_macros_and_calls() {
+    let s = symbols_of(
+        Language::Erlang,
+        include_str!("../../../fixtures/erlang/sample.erl"),
+    );
+    assert_defs(
+        &s,
+        &[
+            ("book_store", "module", 1),
+            ("TIMEOUT", "constant", 5),
+            ("book", "record", 6),
+            ("id", "type", 7),
+            ("fetch", "function", 9),
+            ("helper", "function", 13),
+        ],
+    );
+    for expected in [
+        ("gen_server", "behaviour", 2),
+        ("helper", "call", 10),
+        ("map", "call", 11),
+        ("decode", "call", 11),
+    ] {
+        assert!(all_refs(&s).contains(&expected), "{s:?}");
+    }
+}
+
+#[test]
+fn solidity_contracts_members_and_calls() {
+    let s = symbols_of(
+        Language::Solidity,
+        include_str!("../../../fixtures/solidity/Sample.sol"),
+    );
+    assert_defs(
+        &s,
+        &[
+            ("IStore", "interface", 5),
+            ("BookStore", "contract", 9),
+            ("Book", "struct", 10),
+            ("Status", "enum", 11),
+            ("Loaded", "event", 12),
+            ("Missing", "error", 13),
+            ("total", "property", 14),
+            ("onlyOwner", "modifier", 16),
+            ("load", "function", 18),
+            ("Maths", "library", 26),
+        ],
+    );
+    assert_eq!(def(&s, "BookStore").supertypes, ["Base", "IStore"]);
+    for expected in [
+        ("onlyOwner", "call", 18),
+        ("helper", "call", 19),
+        ("Loaded", "call", 20),
+    ] {
+        assert!(all_refs(&s).contains(&expected), "{s:?}");
+    }
+}
+
+#[test]
+fn nix_bindings_functions_and_calls() {
+    let s = symbols_of(
+        Language::Nix,
+        include_str!("../../../fixtures/nix/sample.nix"),
+    );
+    assert_defs(
+        &s,
+        &[
+            ("version", "property", 3),
+            ("mkBook", "function", 4),
+            ("package", "property", 7),
+            ("services.web.enable", "property", 8),
+        ],
+    );
+    for expected in [("mkBook", "call", 7), ("mkDefault", "call", 8)] {
+        assert!(all_refs(&s).contains(&expected), "{s:?}");
+    }
+}
+
+#[test]
+fn cmake_functions_targets_variables_and_their_uses() {
+    let s = symbols_of(
+        Language::CMake,
+        include_str!("../../../fixtures/cmake/CMakeLists.txt"),
+    );
+    assert_defs(
+        &s,
+        &[
+            ("BOOK_SOURCES", "variable", 4),
+            ("BOOK_TESTS", "variable", 5),
+            ("add_book", "function", 7),
+            ("log_book", "function", 11),
+            ("book_app", "target", 15),
+        ],
+    );
+    for expected in [
+        ("BOOK_SOURCES", "variable", 15),
+        ("book_core", "target", 16),
+        ("add_book", "call", 17),
+    ] {
+        assert!(all_refs(&s).contains(&expected), "{s:?}");
+    }
+    assert_eq!(
+        crate::index::parse::language_of("lib/CMakeLists.txt"),
+        Language::CMake
+    );
+}
