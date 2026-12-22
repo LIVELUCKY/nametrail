@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::shell::{bash_search, glob_rejection, parse_grep, unquoted_glob_words};
+use super::shell::{bash_search, glob_rejection, lone_search, parse_grep, unquoted_glob_words};
 use crate::config::Config;
 use crate::config::settings::Shell;
 use crate::query::find::{FindOptions, type_globs};
@@ -152,9 +152,13 @@ fn bash_tool(input: &Value, cwd: &Path, sh: &Shell) -> Search {
     search
 }
 
-/// A Bash grep, egrep, rg or git grep as the same search; `None` when it reads input or a file, or
-/// carries anything the hook does not reproduce.
+/// A Bash grep, egrep, rg or git grep as the same search; `None` when it reads input or a file,
+/// carries anything the hook does not reproduce, or is not all the command does: the answer replaces
+/// the whole line, so `make && grep -r x .` must run as written.
 fn bash_grep(command: &str, cwd: &Path, sh: &Shell) -> Option<Search> {
+    if !lone_search(command) {
+        return None;
+    }
     let (program, args) = bash_search(command, sh)?;
     let grep = parse_grep(&program, &args)?;
     if !grep.recursive {

@@ -452,3 +452,31 @@ fn the_too_large_note_shows_only_when_uses_finds_nothing() {
         "{missed}"
     );
 }
+
+#[test]
+fn a_tree_shows_files_with_their_definitions_and_folds_what_does_not_fit() {
+    use nametrail::query::tree::tree;
+    let f = workspace(None);
+    let full = tree(&f.ws, ".", true).unwrap();
+    assert!(full.starts_with("# tree ./ ("), "{full}");
+    assert!(full.contains("BookRoute.kt: BookPort, load"), "{full}");
+    let root = f.ws.project.root.to_str().unwrap();
+    for same in ["src", "./src/", &format!("{root}/src")] {
+        let part = tree(&f.ws, same, true).unwrap();
+        assert!(part.starts_with("# tree src/ ("), "{same}: {part}");
+    }
+    let sibling = tree(&f.ws, "../server", true).unwrap();
+    assert!(
+        sibling.starts_with("# tree ../server/ (") && sibling.contains(".kt"),
+        "{sibling}"
+    );
+    assert!(tree(&f.ws, "no/such/folder", true).is_none());
+    assert!(tree(&f.ws, "sr", true).is_none(), "a folder, not a prefix");
+
+    let mut small = workspace(None);
+    small.ws.config.settings.limits.answer_lines = 6;
+    let folded = tree(&small.ws, ".", false).unwrap();
+    assert!(folded.contains(" files)\n"), "{folded}");
+    assert!(folded.lines().count() <= 8, "{folded}");
+    assert!(folded.contains("--all"), "{folded}");
+}

@@ -92,14 +92,18 @@ install_source() {
     echo "nametrail: building needs a Rust toolchain; install it from https://rustup.rs and rerun" >&2
     exit 1
   fi
+  # cargo installs into <root>/bin, and BIN_DIR may have any name.
+  root="$(mktemp -d)"
+  trap 'rm -rf "$root" "${tmp:-}"' EXIT
   if [ -n "$checkout" ]; then
-    cargo install --locked --path "$checkout" --root "${BIN_DIR%/bin}" --force
+    cargo install --locked --path "$checkout" --root "$root" || exit 1
   else
-    cargo install --locked --git "https://github.com/$REPO" --root "${BIN_DIR%/bin}" nametrail || {
+    cargo install --locked --git "https://github.com/$REPO" --root "$root" nametrail || {
       echo "nametrail: could not fetch https://github.com/$REPO; clone it and run its install.sh" >&2
       exit 1
     }
   fi
+  mkdir -p "$BIN_DIR" && install -m 0755 "$root/bin/nametrail" "$BIN_DIR/nametrail" || exit 1
 }
 
 if [ -n "$checkout" ]; then

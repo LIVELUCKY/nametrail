@@ -27,13 +27,12 @@ use crate::workspace::{Workspace, discover};
 /// absolute path): any nametrail command except the ones that
 /// write (`settings.shell.writeCommands`), so the bare `nametrail <query>` and every alias count. They
 /// may be joined by `;` or `&&` with `echo` separators, merge stderr (`2>&1`) and pipe into read-only
-/// filters (`settings.shell.readOnlyFilters`, `| head -40`). Any other shell syntax (other redirects,
-/// substitutions) disqualifies it.
+/// filters (`settings.shell.readOnlyFilters`, `| head -40`) that name no file. Any other shell syntax
+/// (other redirects, substitutions, `&`, unquoted globs) disqualifies it.
 pub fn nametrail_query(command: &str, sh: &Shell) -> bool {
-    let command = command.replace("2>&1", "");
-    if command.contains(['>', '<', '$', '`', '(', ')', '\n', '\\']) {
+    let Some(parts) = shell::split_line(command) else {
         return false;
-    }
+    };
     // The bare name, which the shell finds on PATH, or this very binary by its path. Any other path
     // is not ours: a repository can ship its own `./nametrail`.
     let is_nametrail = |exe: &str| {
@@ -46,18 +45,21 @@ pub fn nametrail_query(command: &str, sh: &Shell) -> bool {
             })
     };
     let mut any = false;
-    for part in command.split("&&").flat_map(|p| p.split(';')) {
-        let mut stages = part.split('|');
-        let Some(words) = stages.next().and_then(shlex::split) else {
+    for part in parts {
+        let Some(words) = shlex::split(&part.text) else {
             return false;
         };
-        let filtered = stages.all(|stage| {
-            shlex::split(stage)
-                .and_then(|w| w.into_iter().next())
-                .is_some_and(|filter| sh.read_only_filters.contains(&filter))
-        });
-        if !filtered {
+        if part.expands || part.operator == "||" {
             return false;
+        }
+        if part.operator == "|" {
+            let known = words
+                .first()
+                .is_some_and(|filter| sh.read_only_filters.contains(filter));
+            if !known || !shell::only_filters(&words) {
+                return false;
+            }
+            continue;
         }
         match words.as_slice() {
             [] => {}

@@ -1,4 +1,4 @@
-;; synced from tree-sitter-scala-0.26.3 (queries/tags.scm) by scripts/sync-queries; do not edit, put additions in extra.scm
+;; synced from tree-sitter-scala-0.26.15 (queries/tags.scm) by scripts/sync-queries; do not edit, put additions in extra.scm
 ;; licence: see the LICENSE file of that crate
 ; Definitions
 

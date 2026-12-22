@@ -1,4 +1,4 @@
-;; synced from tree-sitter-php-0.25.1 (queries/tags.scm) by scripts/sync-queries; do not edit, put additions in extra.scm
+;; synced from tree-sitter-php-0.25.2 (queries/tags.scm) by scripts/sync-queries; do not edit, put additions in extra.scm
 ;; licence: see the LICENSE file of that crate
 (namespace_definition
   name: (namespace_name) @name) @definition.module

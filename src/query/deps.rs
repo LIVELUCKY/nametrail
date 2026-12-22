@@ -78,6 +78,17 @@ fn line_of(text: &str, needle: &str) -> u32 {
         .unwrap_or(1)
 }
 
+/// The 1-based line that sets the TOML key (`core = ...`, `core.workspace = true`), else 1.
+fn line_of_key(text: &str, key: &str) -> u32 {
+    text.lines()
+        .position(|l| {
+            l.trim_start()
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.starts_with([' ', '=', '.']))
+        })
+        .map_or(1, |i| i as u32 + 1)
+}
+
 fn gradle(root: &Path) -> Option<Graph> {
     let settings = ["settings.gradle.kts", "settings.gradle"]
         .iter()
@@ -172,8 +183,15 @@ fn cargo(root: &Path) -> Option<Graph> {
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
         .collect();
+    // `[workspace.dependencies]`, which a member takes over with `core.workspace = true`.
+    let shared = table["workspace"].get("dependencies");
     let mut packages: Vec<(String, PathBuf, String)> = Vec::new();
-    for dir in expand_members(root, &members) {
+    // The root can be a package too, without being listed as a member.
+    let mut dirs = expand_members(root, &members);
+    if table.contains_key("package") && !members.iter().any(|m| m == ".") {
+        dirs.insert(0, root.to_path_buf());
+    }
+    for dir in dirs {
         let manifest = dir.join("Cargo.toml");
         let Ok(text) = std::fs::read_to_string(&manifest) else {
             continue;
@@ -206,15 +224,20 @@ fn cargo(root: &Path) -> Option<Graph> {
                 continue;
             };
             for (key, value) in deps {
+                let inherited = value.get("workspace").and_then(|w| w.as_bool()) == Some(true);
+                let (base, value) = match shared.and_then(|s| s.get(key)) {
+                    Some(shared) if inherited => (root, shared),
+                    _ => (dir.as_path(), value),
+                };
                 let Some(path) = value.get("path").and_then(|p| p.as_str()) else {
                     continue;
                 };
-                if let Some(to) = name_of_dir(&dir.join(path)) {
+                if let Some(to) = name_of_dir(&base.join(path)) {
                     edges.push(Edge {
                         from: name.clone(),
                         to,
                         file: relative(root, &dir.join("Cargo.toml")),
-                        line: line_of(text, &format!("{key} ")),
+                        line: line_of_key(text, key),
                     });
                 }
             }

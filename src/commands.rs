@@ -147,6 +147,17 @@ pub fn run(command: Command) -> i32 {
         Command::Link { literal, all } => {
             workspace().map_or_else(|c| c, |ws| print(query::link(&ws, &literal), all, &ws))
         }
+        Command::Tree { path, all } => workspace().map_or_else(
+            |c| c,
+            |ws| {
+                let tree = query::tree::tree(&ws, &path, all);
+                print!(
+                    "{}",
+                    tree.unwrap_or_else(|| format!("# tree {path}\nno indexed file below it\n"))
+                );
+                0
+            },
+        ),
         Command::Outline { path, all } => {
             workspace().map_or_else(|c| c, |ws| print(query::outline(&ws, &path), all, &ws))
         }
@@ -260,7 +271,9 @@ pub fn run(command: Command) -> i32 {
                 config: dirs::config_dir().unwrap_or_else(|| home.join(".config")),
                 home,
                 project,
-                exe: std::env::current_exe().unwrap_or_else(|_| env!("CARGO_PKG_NAME").into()),
+                exe: std::env::current_exe()
+                    .map(crate::agent::setup::stable_exe)
+                    .unwrap_or_else(|_| env!("CARGO_PKG_NAME").into()),
                 global_config,
                 agents: settings.agents,
             };

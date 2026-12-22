@@ -12,7 +12,7 @@ fn the_defaults_parse_and_carry_the_prompts() {
     assert!(
         s.prompts
             .session
-            .starts_with("IMPORTANT: search code with `nametrail`")
+            .starts_with("IMPORTANT: `nametrail` (in Bash) is the code search")
     );
     assert!(s.agents.iter().any(|a| a.name == "claude"));
 }
@@ -43,4 +43,7 @@ fn only_parse_settings_change_the_index_fingerprint() {
     let keywords =
         resolve(&[&json!({"settings": {"parse": {"declarationKeywords": ["proc"]}}})]).unwrap();
     assert_ne!(keywords.index_fingerprint(), base);
+    // the stored words are stems
+    let german = resolve(&[&json!({"settings": {"search": {"stemmer": "German"}}})]).unwrap();
+    assert_ne!(german.index_fingerprint(), base);
 }

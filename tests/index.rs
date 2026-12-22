@@ -254,3 +254,91 @@ fn head_is_recorded_in_meta() {
     f.reconcile(Depth::Full);
     assert_eq!(f.store.meta("head").map(|h| h.len()), Some(40));
 }
+
+/// One path the index cannot read must not cost the answers for all the others.
+#[cfg(unix)]
+#[test]
+fn paths_that_are_not_readable_files_do_not_stop_the_index() {
+    use std::os::unix::fs::symlink;
+    let mut f = Fixture::new();
+    f.commit(&[
+        ("a.rs", "fn alpha() {}"),
+        ("gone/b.rs", "fn beta() {}"),
+        ("old.rs", "fn renamed_with_intent_to_add() {}"),
+    ]);
+    let root = f.repo.root.clone();
+    // a submodule: git lists the folder with a commit as its sha
+    fs::create_dir(root.join("module")).unwrap();
+    let module = root.join("module");
+    git(&module, &["init", "-q"]);
+    let identity = ["-c", "user.email=t@example.com", "-c", "user.name=t"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+    git(&module, &[&identity[..], &commit[..]].concat());
+    git(&root, &["add", "module"]);
+    git(&root, &["commit", "-q", "-m", "module"]);
+    // a tracked file that is not checked out
+    git(&root, &["update-index", "--skip-worktree", "gone/b.rs"]);
+    fs::remove_file(root.join("gone/b.rs")).unwrap();
+    // untracked: a repository of its own, and links to nothing and to a folder
+    fs::create_dir(root.join("nested")).unwrap();
+    git(&root.join("nested"), &["init", "-q"]);
+    f.write("nested/c.rs", b"fn c() {}");
+    symlink("/no/such/file", root.join("dangling")).unwrap();
+    symlink("module", root.join("folder_link")).unwrap();
+    fs::rename(root.join("old.rs"), root.join("new.rs")).unwrap();
+    git(&root, &["add", "-N", "new.rs"]);
+
+    f.reconcile(Depth::Full);
+    assert_eq!(f.names("alpha"), 1);
+    assert_eq!(f.names("beta"), 0);
+    let renamed = f.store.by_name("renamed_with_intent_to_add").unwrap();
+    assert_eq!(renamed.len(), 1);
+    assert_eq!(renamed[0].path, "new.rs");
+    assert_eq!(f.reconcile(Depth::Full).parsed, 0);
+
+    // checked out later, it is parsed then
+    git(&root, &["update-index", "--no-skip-worktree", "gone/b.rs"]);
+    git(&root, &["checkout", "-q", "gone/b.rs"]);
+    f.reconcile(Depth::Full);
+    assert_eq!(f.names("beta"), 1);
+}
+
+#[test]
+fn a_folder_name_is_not_a_pattern() {
+    let mut f = Fixture::new();
+    f.commit(&[
+        ("my_app/a.rs", "fn wanted() {}"),
+        ("myxapp/a.rs", "fn other() {}"),
+    ]);
+    f.reconcile(Depth::Full);
+    let paths: Vec<String> = f
+        .store
+        .under("my_app")
+        .unwrap()
+        .into_iter()
+        .map(|h| h.path)
+        .collect();
+    assert_eq!(paths, ["my_app/a.rs"]);
+}
+
+#[test]
+fn the_same_content_under_another_extension_is_parsed_as_that_language() {
+    let mut f = Fixture::new();
+    f.commit(&[("notes.txt", "fn alpha() {}")]);
+    f.reconcile(Depth::Full);
+    assert_eq!(f.names("alpha"), 0);
+    git(&f.repo.root, &["mv", "notes.txt", "notes.rs"]);
+    f.reconcile(Depth::Full);
+    assert_eq!(f.names("alpha"), 1);
+    git(&f.repo.root, &["commit", "-q", "-m", "renamed"]);
+    assert_eq!(f.reconcile(Depth::Full).parsed, 0);
+    assert_eq!(f.names("alpha"), 1);
+
+    // both at once, and in a light parse
+    let mut light = Fixture::new();
+    light.commit(&[("a.txt", "fn alpha() {}"), ("b.rs", "fn alpha() {}")]);
+    light.reconcile(Depth::Light);
+    assert_eq!(light.names("alpha"), 1);
+    assert_eq!(light.store.light_files().unwrap(), 2);
+    assert_eq!(light.reconcile(Depth::Light).parsed, 0);
+}

@@ -180,3 +180,12 @@ fn the_binary_speaks_mcp_over_stdio() {
     child.kill().ok();
     child.wait().ok();
 }
+
+#[test]
+fn a_panic_in_one_call_is_an_error_answer() {
+    let open = |_: &Path| -> anyhow::Result<nametrail::workspace::Workspace> { panic!("broken") };
+    let arguments = json!({"query": "X"});
+    let (text, is_error) =
+        nametrail::agent::mcp::call("nametrail_lookup", &arguments, Path::new("."), &open);
+    assert!(is_error && text.contains("failed"), "{text}");
+}

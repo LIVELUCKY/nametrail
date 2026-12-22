@@ -104,6 +104,22 @@ fn what_cannot_be_reproduced_exactly_passes() {
         "grep -r foo src ios", // several folders
         "grep -r foo no/such/dir",
         "cargo build",
+        // the answer replaces the whole command, so nothing else may be in it
+        "touch built && grep -rn foo src",
+        "grep -rn foo src && touch done",
+        "grep -rn foo src || touch missing",
+        "grep -rn foo src; touch done",
+        "grep -rn foo src & touch done",
+        "rg foo\ntouch done",
+        "cd src && grep -rn foo .",
+        "grep -rn foo src > out.txt",
+        "grep -rl foo src | xargs rm",
+        "grep -rn foo src | wc -l",
+        "grep -rn foo src | head -5 | tee out.txt",
+        // the shell would change the pattern first
+        "grep -rn \"$NAME\" src",
+        "grep -rn $(cat name) src",
+        "grep -rn \"`cat name`\" src",
     ] {
         assert_eq!(bash(command, root), Search::Pass, "{command}");
     }
@@ -115,6 +131,13 @@ fn redirections_are_not_paths() {
     let root = &f.ws.project.root;
     let options = grep_of("grep -rn foo src 2>/dev/null", root);
     assert_eq!(options.scope.as_deref(), Some(root.join("src").as_path()));
+    for command in [
+        "grep -rn 'foo$' src 2>&1 | head -20",
+        "grep -rn \"foo$\" src | head -n 20",
+        "grep -rn 'a && b; $c | `d`' src",
+    ] {
+        grep_of(command, root);
+    }
 }
 
 #[test]
@@ -225,6 +248,7 @@ fn quoted_globs_and_intended_expansions_are_left_alone() {
         "ls *.kt",
         "rm -f build/*.log",
         "echo '--include=*.kt'",
+        "cat > a.erl <<'E'\n-export([fetch/1]).\nE",
     ] {
         assert_eq!(bash(command, root), Search::Pass, "{command}");
     }
@@ -333,7 +357,7 @@ fn the_rewritten_command_survives_quotes_and_odd_characters() {
     let f = workspace(None);
     let event = json!({
         "tool_name": "Bash",
-        "tool_input": {"command": "grep -rn \"it's $HOME `x` \\\" ; rm -rf /\" src"},
+        "tool_input": {"command": "grep -rn 'its $HOME `x` \" ; rm -rf /' src"},
         "cwd": f.ws.project.root,
     });
     let out = hook_output(&event, &f);
@@ -412,6 +436,9 @@ fn read_only_nametrail_queries_are_approved_and_nothing_else() {
         "nametrail okhttp dependency",
         "nametrail \"api/v1/books/{id}\" 2>&1 | head -80",
         "nametrail definition BookRoute | grep -v test | wc -l",
+        "nametrail grep 'retry|backoff' src",
+        "nametrail grep 'foo\\(x\\) > 1 && $y; z'",
+        "nametrail uses X | grep -n -e 'a|b' | sort -k 2 -rn | uniq -c | cut -d ' ' -f 2 | tail -n +5",
     ] {
         assert!(
             nametrail::agent::hook::nametrail_query(command, shell()),
@@ -438,6 +465,25 @@ fn read_only_nametrail_queries_are_approved_and_nothing_else() {
         "echo hi",
         "notnametrail def X",
         "nametrail def X\nrm y",
+        "nametrail def X & rm y",
+        "nametrail def X # '\nrm y #'",
+        "nametrail def X;#'\nnametrail x\nrm y #'",
+        "nametrail def X &&#'\nnametrail x\nrm y #'",
+        "nametrail def X |#'\nhead\nrm y #'",
+        "nametrail def X;#",
+        "nametrail def 'X\nrm y'",
+        "nametrail {logs,/etc/passwd}",
+        "nametrail def X \"$(rm y)\"",
+        "nametrail def X | sort -o out",
+        "nametrail def X | sort -ro out",
+        "nametrail def X | sort --compress-program=./evil",
+        "nametrail def X | uniq - out",
+        "nametrail def X | uniq 1 2",
+        "nametrail def X | head /etc/passwd",
+        "nametrail def X | grep -r . /etc",
+        "nametrail def X | grep -f /etc/passwd",
+        "nametrail def X | grep /etc/passwd -e root",
+        "nametrail def X | grep -e root /etc/passwd",
     ] {
         assert!(
             !nametrail::agent::hook::nametrail_query(command, shell()),

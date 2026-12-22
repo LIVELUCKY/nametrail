@@ -5,6 +5,8 @@
 //! branch switch therefore costs one git call plus the blobs never seen. Modified and untracked files are
 //! keyed by size and mtime and hashed like git does, so their parse is reused after a commit.
 //!
+//! A blob that was parsed as another language is recorded under `<language>:<sha>`.
+//!
 //! A light parse (siblings) stores no references and is recorded under `light:<sha>`, so a later full
 //! reconcile parses the blob again.
 
@@ -13,7 +15,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ignore::gitignore::Gitignore;
 use rayon::prelude::*;
 
@@ -112,15 +114,20 @@ pub fn reconcile(
 
     let mut rows = Vec::new();
     let mut to_parse: Vec<(String, Language, Vec<u8>, String)> = Vec::new();
-    let mut queued: HashSet<String> = HashSet::new();
+    let mut queued: HashMap<String, String> = HashMap::new();
     for (path, clean_sha) in paths {
         let lang = language_of(&path);
         let full = repo.root.join(&path);
         let (sha, dirty_key) = match clean_sha {
             Some(sha) => (sha, None),
             None => {
-                let meta =
-                    fs::metadata(&full).with_context(|| format!("stat {}", full.display()))?;
+                // Gone since git listed it, or a folder: a repository inside this one.
+                let Ok(meta) = fs::symlink_metadata(&full) else {
+                    continue;
+                };
+                if meta.is_dir() {
+                    continue;
+                }
                 let modified = meta
                     .modified()
                     .ok()
@@ -129,19 +136,47 @@ pub fn reconcile(
                     .unwrap_or(0);
                 let key = format!("{}:{modified}", meta.len());
                 match previous.get(&path) {
-                    Some(prev) if prev.dirty_key.as_deref() == Some(key.as_str()) => {
-                        (prev.sha.trim_start_matches("light:").to_string(), Some(key))
+                    Some(prev) if prev.dirty_key.as_deref() == Some(key.as_str()) => (
+                        prev.sha.rsplit(':').next().unwrap_or_default().to_string(),
+                        Some(key),
+                    ),
+                    _ => {
+                        // Git stores a link as the path it points to.
+                        let content = if meta.is_symlink() {
+                            fs::read_link(&full).map(|to| to.into_os_string().into_encoded_bytes())
+                        } else {
+                            fs::read(&full)
+                        };
+                        let Ok(content) = content else {
+                            continue;
+                        };
+                        (git::blob_sha(&content), Some(key))
                     }
-                    _ => (git::blob_sha(&fs::read(&full)?), Some(key)),
                 }
             }
         };
-        let key = match depth {
-            Depth::Full => sha,
-            Depth::Light if store.has_blob(&sha) => sha,
-            Depth::Light => format!("light:{sha}"),
+        // The same content in another language (`notes.txt` renamed to `notes.kt`) is another parse.
+        let name = lang.name();
+        let stored = |key: &str| {
+            queued
+                .get(key)
+                .cloned()
+                .or_else(|| store.blob_language(key))
         };
-        if store.has_blob(&key) || queued.contains(&key) {
+        let in_language = |key: String| match stored(&key) {
+            Some(other) if other != name => match key.strip_prefix("light:") {
+                Some(sha) => format!("light:{name}:{sha}"),
+                None => format!("{name}:{key}"),
+            },
+            _ => key,
+        };
+        let full_key = in_language(sha.clone());
+        let key = match depth {
+            Depth::Full => full_key,
+            Depth::Light if store.has_blob(&full_key) => full_key,
+            Depth::Light => in_language(format!("light:{sha}")),
+        };
+        if stored(&key).is_some() {
             stats.reused += 1;
         } else {
             // Above the size limit (known without reading it), not UTF-8 or holding a NUL byte: not
@@ -151,7 +186,11 @@ pub fn reconcile(
             // A link is not followed either: it may point at any file outside the repository.
             let mut bytes = match fs::symlink_metadata(&full) {
                 Ok(meta) if meta.len() > limit || meta.file_type().is_symlink() => None,
-                _ => Some(fs::read(&full).with_context(|| format!("read {}", full.display()))?),
+                // Not checked out (sparse) or not readable: left out, so that it is read once it can be.
+                _ => match fs::read(&full) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => continue,
+                },
             };
             if bytes
                 .as_ref()
@@ -162,7 +201,7 @@ pub fn reconcile(
             if bytes.is_none() {
                 stats.skipped += 1;
             }
-            queued.insert(key.clone());
+            queued.insert(key.clone(), name);
             to_parse.push((key.clone(), lang, bytes.unwrap_or_default(), path.clone()));
         }
         let scope = scope_of(
@@ -275,6 +314,7 @@ pub fn build(ws: &Workspace, full: bool, budget: Option<Duration>) -> Result<Vec
                     }
                     let ignore = config::ignore(&repo.root);
                     let stats = reconcile(repo, &mut store, &ignore, *depth, settings)?;
+                    store.forget_unused(settings.limits.cache_days)?;
                     Ok((repo.name.clone(), stats))
                 })())
             })

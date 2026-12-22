@@ -21,7 +21,7 @@ fn root_of(ws: &Workspace, repo: &Option<String>) -> PathBuf {
     }
 }
 
-/// What `nametrail <anything>` answers: a path or URL gets the route answer, a file name the files, a
+/// What `nametrail <anything>` answers: a folder gets its tree, a path or URL the route answer, a file name the files, a
 /// name `def_with_code`, words that include a defined compound identifier (`platformName expect and
 /// actuals`) that name, and other words a word search. `--all` among the words lifts the cap, as the cut of an answer says.
 pub fn lookup(ws: &Workspace, query: &str) -> String {
@@ -35,6 +35,13 @@ pub fn lookup(ws: &Workspace, query: &str) -> String {
         crate::output::render(&answer)
     };
     if let [word] = words.as_slice() {
+        // A folder is what it holds; a plain word is a name first, and a folder only when no
+        // definition has it.
+        if (word.contains('/') || *word == "." || definitions(ws, word).is_empty())
+            && let Some(tree) = crate::query::tree::tree(ws, word, all)
+        {
+            return tree;
+        }
         if word.contains('/') {
             let routes = crate::query::link(ws, word);
             if !routes.lines.is_empty() {

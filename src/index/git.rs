@@ -25,6 +25,8 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let out = Command::new("git")
         .args(args)
         .current_dir(root)
+        // `git status` would otherwise take index.lock and make the user's own git command fail.
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
         .with_context(|| format!("running git {:?}", args))?;
     if !out.status.success() {
@@ -50,15 +52,20 @@ pub fn toplevel(cwd: &Path) -> Option<PathBuf> {
     (!line.is_empty()).then(|| PathBuf::from(line))
 }
 
-/// Every tracked path with its blob sha, from `git ls-files -s -z`.
+/// Every tracked file with its blob sha, from `git ls-files -s -z`. A submodule is a folder with a
+/// repository of its own, not a file, and is left out. A path that is not UTF-8 names no file once
+/// it is converted, so the index skips it.
 pub fn tree(root: &Path) -> Result<Vec<Tracked>> {
     let out = run(root, &["ls-files", "-s", "-z"])?;
-    let text = String::from_utf8(out).context("ls-files output is not UTF-8")?;
+    let text = String::from_utf8_lossy(&out);
     let mut files = Vec::new();
     for entry in text.split('\0').filter(|e| !e.is_empty()) {
         let (meta, path) = entry
             .split_once('\t')
             .context("ls-files entry without a tab")?;
+        if meta.starts_with("160000 ") {
+            continue;
+        }
         let sha = meta
             .split_whitespace()
             .nth(1)
@@ -77,7 +84,7 @@ pub fn dirty(root: &Path) -> Result<Vec<Dirty>> {
         root,
         &["status", "--porcelain", "-z", "--untracked-files=all"],
     )?;
-    let text = String::from_utf8(out).context("status output is not UTF-8")?;
+    let text = String::from_utf8_lossy(&out);
     let mut entries = text.split('\0').filter(|e| !e.is_empty());
     let mut dirty = Vec::new();
     while let Some(entry) = entries.next() {
@@ -89,16 +96,21 @@ pub fn dirty(root: &Path) -> Result<Vec<Dirty>> {
                 .unwrap_or(entry.len()),
         );
         let status = status.as_bytes();
-        if status.len() >= 2 && (status[0] == b'R' || status[0] == b'C') {
-            // A rename or copy carries the old path as its own entry; the old path is gone.
-            if let Some(old) = entries.next() {
+        if status.len() >= 2 && status[..2].iter().any(|s| matches!(s, b'R' | b'C')) {
+            // A rename or copy, staged or not (`git add -N`), carries the old path as its own entry;
+            // after a rename the old path is gone.
+            if let Some(old) = entries.next()
+                && status[..2].contains(&b'R')
+            {
                 dirty.push(Dirty {
                     path: old.to_string(),
                     deleted: true,
                 });
             }
         }
-        let deleted = status.len() >= 2 && (status[0] == b'D' || status[1] == b'D');
+        // In a merge conflict (`UD`, `DU`) one side deleted the file and it is still there.
+        let deleted =
+            status.len() >= 2 && status[..2].contains(&b'D') && !status[..2].contains(&b'U');
         dirty.push(Dirty {
             path: path.to_string(),
             deleted,
@@ -160,7 +172,7 @@ pub fn linguist(root: &Path, paths: &[&str]) -> Result<HashMap<String, Linguist>
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    let text = String::from_utf8(out.stdout).context("check-attr output is not UTF-8")?;
+    let text = String::from_utf8_lossy(&out.stdout);
     let fields: Vec<&str> = text.split('\0').collect();
     for [path, attribute, value] in fields.as_chunks::<3>().0 {
         if *value != "set" && *value != "true" {

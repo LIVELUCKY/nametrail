@@ -298,3 +298,23 @@ fn meta_round_trips() {
     store.set_meta("head", "abc").unwrap();
     assert_eq!(store.meta("head").as_deref(), Some("abc"));
 }
+
+#[test]
+fn old_parses_no_file_uses_are_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path(), dir.path()).unwrap();
+    for sha in ["used", "stale", "recent"] {
+        store.insert_blob(sha, "rust", &[]).unwrap();
+    }
+    store.replace_files(&[row("a.rs", "used", "main")]).unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE blobs SET parsed_at = parsed_at - 30 * 86400 WHERE sha != 'recent'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(store.forget_unused(14).unwrap(), 1);
+    assert!(store.has_blob("used") && store.has_blob("recent") && !store.has_blob("stale"));
+    assert_eq!(store.forget_unused(14).unwrap(), 0);
+}

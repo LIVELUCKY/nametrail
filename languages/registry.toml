@@ -168,6 +168,8 @@ crate = "tree_sitter_sequel::LANGUAGE"
 name = "proto"
 extensions = ["proto"]
 crate = "tree_sitter_proto::LANGUAGE"
+# upstream tags call a message a class and an rpc a method; the extra.scm query keeps the proto names
+upstream_tags = false
 
 [[language]]
 name = "graphql"
@@ -191,3 +193,38 @@ name = "objc"
 variant = "ObjC"
 extensions = ["m", "mm"]
 crate = "tree_sitter_objc::LANGUAGE"
+
+[[language]]
+name = "r"
+extensions = ["r"]
+crate = "tree_sitter_r::LANGUAGE"
+
+[[language]]
+name = "powershell"
+variant = "PowerShell"
+extensions = ["ps1", "psm1", "psd1"]
+crate = "tree_sitter_powershell::LANGUAGE"
+
+[[language]]
+name = "erlang"
+extensions = ["erl", "hrl"]
+crate = "tree_sitter_erlang::LANGUAGE"
+
+[[language]]
+name = "solidity"
+extensions = ["sol"]
+crate = "tree_sitter_solidity::LANGUAGE"
+# upstream tags call a struct, an enum and an event a class; the extra.scm query is complete on its own
+upstream_tags = false
+
+[[language]]
+name = "nix"
+extensions = ["nix"]
+crate = "tree_sitter_nix::LANGUAGE"
+
+[[language]]
+name = "cmake"
+variant = "CMake"
+extensions = ["cmake"]
+filenames = ["CMakeLists.txt"]
+crate = "tree_sitter_cmake::LANGUAGE"

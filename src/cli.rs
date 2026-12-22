@@ -26,7 +26,8 @@ const EXAMPLES: &str = "Which command:
   which repositories serve a route   nametrail link /api/v1/books/{id}
   a regex over every text file       nametrail find 'retry|backoff' src
   words, when you do not know names  nametrail search token refresh
-  what a folder holds                nametrail outline src/main
+  what a repository or folder holds  nametrail tree     (or nametrail tree src/main)
+  the definitions of a folder        nametrail outline src/main
   the gist of a log or of output     docker logs api | nametrail logs   (or nametrail logs app.log)
 
 grep and rg in Bash are answered by nametrail with the matches the real tool prints, gitignored files
@@ -159,10 +160,24 @@ pub enum Command {
         #[arg(short, long)]
         all: bool,
     },
-    /// The definitions under a folder, grouped by kind (and by role when configured).
+    /// The files and folders below a folder, with the main definitions of each file. Deep folders are
+    /// folded so that it fits one answer.
     #[command(
         visible_aliases = ["ls"],
-        aliases = ["tree", "symbols"],
+        aliases = ["files", "dir"],
+        after_help = "Examples:\n  nametrail tree\n  nametrail tree src/main"
+    )]
+    Tree {
+        /// The folder; the whole repository when left out.
+        #[arg(default_value = ".")]
+        path: String,
+        /// Open every folder.
+        #[arg(short, long)]
+        all: bool,
+    },
+    /// The definitions under a folder, grouped by kind (and by role when configured).
+    #[command(
+        aliases = ["symbols"],
         after_help = "Example: nametrail outline src/main/kotlin/app"
     )]
     Outline {

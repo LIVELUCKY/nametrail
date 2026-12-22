@@ -487,6 +487,156 @@ fn redirection(token: &str) -> Option<bool> {
     Some(target.is_empty())
 }
 
+/// One command of a line: the operator before it (empty for the first), its text without the
+/// redirections of stderr, and whether the shell expands an unquoted glob or brace in it.
+#[derive(Debug, Default)]
+pub(super) struct Part {
+    pub(super) operator: &'static str,
+    pub(super) text: String,
+    pub(super) expands: bool,
+}
+
+/// A command line split at its unquoted `|`, `&&`, `||` and `;`. `None` when the shell would do more
+/// with it than run these commands with these words: substitutions, variables, other redirections,
+/// background jobs, groups, comments, several lines, an open quote.
+pub(super) fn split_line(command: &str) -> Option<Vec<Part>> {
+    // Not even in quotes: should this scan and the shell ever disagree on where a quote or a comment
+    // ends, a second line is where another command would hide.
+    if command.trim().contains(['\n', '\r']) {
+        return None;
+    }
+    let chars: Vec<char> = command.trim().chars().collect();
+    let mut parts = vec![Part::default()];
+    let mut quote = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        // A word, and so a comment, also starts right after an operator: `x;# comment`.
+        let word_start =
+            i == 0 || chars[i - 1].is_whitespace() || matches!(chars[i - 1], '|' | '&' | ';');
+        let part = parts.last_mut()?;
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some('\''), _) => {}
+            (_, '`') => return None,
+            // A `$` that starts no name or substitution is itself: `"foo$"`.
+            (_, '$')
+                if next.is_some_and(|n| {
+                    n.is_alphanumeric()
+                        || "_{([*@#?$!-".contains(n)
+                        || (quote.is_none() && matches!(n, '\'' | '"'))
+                }) =>
+            {
+                return None;
+            }
+            (_, '\\') => {
+                next?;
+                part.text.push(c);
+                i += 1;
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '2') if word_start => {
+                let rest: String = chars[i..].iter().take(12).collect();
+                let harmless = ["2>&1", "2>/dev/null", "2> /dev/null"]
+                    .into_iter()
+                    .find(|r| {
+                        rest.starts_with(r)
+                            && chars
+                                .get(i + r.len())
+                                .is_none_or(|c| c.is_whitespace() || matches!(c, '|' | ';'))
+                    });
+                if let Some(redirection) = harmless {
+                    i += redirection.len();
+                    continue;
+                }
+            }
+            (None, '|' | '&' | ';') => {
+                let operator = match (c, next) {
+                    ('|', Some('|')) => "||",
+                    ('&', Some('&')) => "&&",
+                    ('|', Some('&')) | ('&', _) => return None,
+                    ('|', _) => "|",
+                    _ => ";",
+                };
+                i += operator.len();
+                parts.push(Part {
+                    operator,
+                    ..Part::default()
+                });
+                continue;
+            }
+            (None, '<' | '>' | '(' | ')') => return None,
+            (None, '#') if word_start => return None,
+            (None, '*' | '?' | '[' | '{') => part.expands = true,
+            _ => {}
+        }
+        part.text.push(chars[i]);
+        i += 1;
+    }
+    quote.is_none().then_some(parts)
+}
+
+/// Whether a filter behind a pipe only passes its input on: no file it would read or write, no program
+/// it would start (`sort -o out`, `uniq - out`, `head /etc/passwd`). Every option must be a known short
+/// one. A program not listed here was added to `readOnlyFilters` by the user and is taken at its word.
+pub(super) fn only_filters(words: &[String]) -> bool {
+    let Some((program, args)) = words.split_first() else {
+        return false;
+    };
+    // Options without a value, and options with one.
+    let (plain, valued) = match program.as_str() {
+        "head" | "tail" => ("qv", "nc"),
+        "wc" => ("clmwL", ""),
+        "sort" => ("bcCdfghiMnrRsuV", "kt"),
+        "uniq" => ("cdDiu", "fsw"),
+        "cut" => ("ns", "bcdf"),
+        "grep" => ("acEFGhHiILlnoPqsvwxyz", "eABCm"),
+        _ => return true,
+    };
+    // grep's pattern is its one operand, unless `-e` gives it: with both, the operand is a file.
+    let (mut operand, mut pattern) = (program != "grep", false);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let Some(cluster) = arg.strip_prefix('-').filter(|c| !c.is_empty()) else {
+            if operand {
+                return false;
+            }
+            operand = true;
+            continue;
+        };
+        for (at, flag) in cluster.char_indices() {
+            if valued.contains(flag) {
+                pattern |= flag == 'e';
+                if at + flag.len_utf8() == cluster.len() && args.next().is_none() {
+                    return false;
+                }
+                break;
+            }
+            // `head -40`
+            if !plain.contains(flag) && !flag.is_ascii_digit() {
+                return false;
+            }
+        }
+    }
+    !(pattern && operand)
+}
+
+/// Whether the line is one search and nothing else, so an answer can stand in for all of it. A
+/// `| head` behind it only shortens what the answer caps anyway.
+pub(super) fn lone_search(command: &str) -> bool {
+    split_line(command).is_some_and(|parts| {
+        parts[1..].iter().all(|part| {
+            part.operator == "|"
+                && !part.expands
+                && shlex::split(&part.text).is_some_and(|words| {
+                    words[..].first().is_some_and(|w| w == "head") && only_filters(&words)
+                })
+        })
+    })
+}
+
 /// The first non-piped `grep`, `egrep`, `rg` or `git grep` of a shell command line, with its
 /// arguments.
 pub(super) fn bash_search(command: &str, sh: &Shell) -> Option<(String, Vec<String>)> {
@@ -528,7 +678,11 @@ pub(super) fn bash_search(command: &str, sh: &Shell) -> Option<(String, Vec<Stri
 /// read it: `--include=*.kt`, `-g *.kt`, `find -name *.kt` (`settings.shell.globOptions`). A shell expands such a glob before the
 /// program starts; zsh aborts the whole command with `no matches found` when nothing matches, bash
 /// silently passes something else. A plain `ls *.kt` is an intended expansion and is not reported.
+/// Nothing is reported for a line with a here-document: its text is data the shell does not expand so.
 pub(super) fn unquoted_glob_words(command: &str, sh: &Shell) -> Vec<String> {
+    if command.contains("<<") {
+        return Vec::new();
+    }
     let mut words: Vec<(String, bool)> = Vec::new();
     let (mut word, mut glob) = (String::new(), false);
     let (mut single, mut double, mut escaped) = (false, false, false);

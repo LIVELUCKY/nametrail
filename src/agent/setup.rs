@@ -205,6 +205,17 @@ pub fn apply(target: &Target, command: &str, dry_run: bool) -> Result<Outcome> {
     Ok(Outcome::Added)
 }
 
+/// The path to write into configs for this binary. Homebrew keeps it in a folder per version
+/// (`<prefix>/Cellar/nametrail/<version>/bin`), which the next upgrade deletes, and links it from
+/// `<prefix>/bin`.
+pub fn stable_exe(exe: PathBuf) -> PathBuf {
+    let linked = exe.to_str().and_then(|path| {
+        let (prefix, _) = path.split_once("/Cellar/")?;
+        Some(Path::new(prefix).join("bin").join(exe.file_name()?))
+    });
+    linked.filter(|path| path.exists()).unwrap_or(exe)
+}
+
 /// What `nametrail setup` was asked to do.
 pub struct Options {
     /// Agent names, `all`, or empty for the detected ones.

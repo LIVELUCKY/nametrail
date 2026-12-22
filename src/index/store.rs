@@ -166,6 +166,42 @@ impl Store {
             .is_ok()
     }
 
+    /// The language a blob was parsed as, `None` for a blob not seen yet.
+    pub fn blob_language(&self, sha: &str) -> Option<String> {
+        self.conn
+            .query_row("SELECT language FROM blobs WHERE sha = ?1", [sha], |r| {
+                r.get(0)
+            })
+            .ok()
+    }
+
+    /// Deletes the parses no file of the tree has and that are older than `days`, and returns how many.
+    /// Every edit leaves one behind; a branch switched back to later is only parsed again.
+    pub fn forget_unused(&mut self, days: u64) -> Result<usize> {
+        const UNUSED: &str = "SELECT sha FROM blobs WHERE parsed_at < unixepoch() - ?1 * 86400
+             AND sha NOT IN (SELECT sha FROM files)";
+        let days = i64::try_from(days).unwrap_or(i64::MAX / 86_400);
+        // The common case, nothing to delete, takes no write lock.
+        if !self.conn.prepare(UNUSED)?.exists([days])? {
+            return Ok(0);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for table in ["symbols", "terms"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE sha IN ({UNUSED})"),
+                [days],
+            )?;
+        }
+        let removed = tx.execute(
+            &format!("DELETE FROM blobs WHERE sha IN ({UNUSED})"),
+            [days],
+        )?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
     /// Records what a blob parses to, replacing any earlier parse of the same sha.
     pub fn insert_blob(&mut self, sha: &str, language: &str, symbols: &[Symbol]) -> Result<()> {
         let blob = ParsedBlob {
@@ -338,13 +374,14 @@ impl Store {
         )
     }
 
-    /// Every symbol in files at or below `path_prefix`.
+    /// Every symbol in files at or below `path_prefix`; `.` or nothing is the whole repository.
     pub fn under(&self, path_prefix: &str) -> Result<Vec<Hit>> {
-        let prefix = path_prefix.trim_end_matches('/');
+        let prefix = path_prefix.trim_start_matches("./").trim_end_matches('/');
+        let prefix = if prefix == "." { "" } else { prefix };
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {HIT_COLUMNS} {HIT_FROM} WHERE f.path = ?1 OR f.path LIKE ?2 ORDER BY f.path, s.line"
+            "SELECT {HIT_COLUMNS} {HIT_FROM} WHERE ?1 = '' OR f.path = ?1 OR substr(f.path, 1, length(?2)) = ?2 ORDER BY f.path, s.line"
         ))?;
-        let rows = stmt.query_map(params![prefix, format!("{prefix}/%")], |r| self.hit(r))?;
+        let rows = stmt.query_map(params![prefix, format!("{prefix}/")], |r| self.hit(r))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

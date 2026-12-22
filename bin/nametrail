@@ -3,6 +3,7 @@
 #
 # Order: $NAMETRAIL_BIN, ~/.cargo/bin, target/release of this checkout, ~/.local/bin (install.sh),
 # the download cache, then a download of the release matching this plugin version (SHA-256 checked).
+# The hooks that run on every tool call (`hook`, `update`) never download: session-start does.
 # With NAMETRAIL_OFFLINE=1 nothing is downloaded. When no binary is found: `hook` exits 0 with no output
 # so the search runs untouched; every other command exits 1 with the install command.
 OWNER="${NAMETRAIL_OWNER:-LIVELUCKY}"
@@ -46,15 +47,22 @@ download() {
     rm -rf "$tmp"
     return 1
   fi
-  mkdir -p "$cache" && tar -xzf "$tmp/$archive" -C "$cache" && chmod +x "$cache/nametrail"
+  # Moved into place whole, so a second launcher never runs a half-written binary.
+  mkdir -p "$cache" && tar -xzf "$tmp/$archive" -C "$tmp" && chmod +x "$tmp/nametrail" &&
+    mv "$tmp/nametrail" "$cache/nametrail.$$" && mv "$cache/nametrail.$$" "$cache/nametrail"
   status=$?
   rm -rf "$tmp"
   return $status
 }
 
-if download && [ -x "$cache/nametrail" ]; then
-  exec "$cache/nametrail" "$@"
-fi
+case "${1:-}" in
+  hook | update) ;;
+  *)
+    if download && [ -x "$cache/nametrail" ]; then
+      exec "$cache/nametrail" "$@"
+    fi
+    ;;
+esac
 
 echo "nametrail: no binary found; run: cargo install --git https://github.com/$OWNER/nametrail  (or install.sh)" >&2
 if [ "${1:-}" = hook ]; then
