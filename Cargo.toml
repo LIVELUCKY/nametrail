@@ -20,12 +20,12 @@ grep-matcher = "0.1.9"
 grep-regex = "0.1.14"
 grep-searcher = "0.1.17"
 ignore = "0.4.34"
-mimalloc = "0.1.52"
+mimalloc = "3.7.3"
 nucleo = "0.5.0"
 rayon = "1.12.0"
 regex = "1.13.1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-rust-stemmers = "1.2.0"
+rust-stemmers = "2.0.0"
 serde = { version = "1.0.229", features = ["derive"] }
 # preserve_order: `nametrail setup` rewrites agents' config files without reordering their keys.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -59,7 +59,7 @@ tree-sitter-md = "0.5.4"
 tree-sitter-nix = "0.3.0"
 tree-sitter-objc = "3.0.2"
 tree-sitter-ocaml = "0.26.0"
-tree-sitter-php = "0.25.1"
+tree-sitter-php = "0.26.0"
 tree-sitter-powershell = "0.26.6"
 tree-sitter-proto = "0.6.0"
 tree-sitter-python = "0.25.0"
